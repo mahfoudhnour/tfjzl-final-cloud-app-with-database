@@ -1,7 +1,8 @@
 from django.shortcuts import render
 from django.http import HttpResponseRedirect
 # <HINT> Import any new Models here
-from .models import Course, Enrollment
+from .models import Course, Enrollment, Question, Choice, Submission
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
@@ -131,6 +132,39 @@ def extract_answers(request):
         # For each selected choice, check if it is a correct answer or not
         # Calculate the total score
 #def show_exam_result(request, course_id, submission_id):
+# Enregistre les réponses de l'examen
+@login_required
+def submit(request, course_id):
+    course = get_object_or_404(Course, pk=course_id)
+    enrollment = get_object_or_404(Enrollment, user=request.user, course=course)
+    submission = Submission.objects.create(enrollment=enrollment)
+    submission.choices.set(Choice.objects.filter(
+        id__in=extract_answers(request), question__course=course))
+    return HttpResponseRedirect(
+        reverse('onlinecourse:exam_result', args=(course.id, submission.id)))
 
+
+
+
+# Calcule la note et affiche le résultat
+@login_required
+def show_exam_result(request, course_id, submission_id):
+    course = get_object_or_404(Course, pk=course_id)
+    submission = get_object_or_404(
+        Submission, pk=submission_id,
+        enrollment__course=course, enrollment__user=request.user)
+    selected_ids = list(submission.choices.values_list('id', flat=True))
+
+    total = 0
+    score = 0
+    for question in course.question_set.all():
+        total += question.grade
+        if question.is_get_score(selected_ids):
+            score += question.grade
+    grade = round(score * 100 / total) if total else 0
+
+    context = {'course': course, 'submission': submission,
+               'selected_ids': selected_ids, 'grade': grade}
+    return render(request, 'onlinecourse/exam_result_bootstrap.html', context)
 
 
